@@ -2,6 +2,8 @@ name: Publicar
 on:
   push: {branches: [main]}
   workflow_dispatch:
+  # Si GitHub publica también el README desde la rama, la app se vuelve a publicar después
+  workflow_run: {workflows: ["pages build and deployment"], types: [completed]}
 permissions: {contents: read, pages: write, id-token: write}
 concurrency: {group: pages, cancel-in-progress: true}
 jobs:
