@@ -1,0 +1,9 @@
+# Los datos del hotel viven en Supabase, nunca en este repositorio
+datos/
+*.json
+*.xlsx
+*.xls
+*.pdf
+*.csv
+.env*
+node_modules/

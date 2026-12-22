@@ -1,1 +1,16 @@
-# pase-de-cocina
+# Pase de cocina
+
+Gestión diaria de cocina: previsión, eventos, producción, pedidos, inventario, escandallos, horarios y archivos.
+
+- `web/`: la página que se publica con GitHub Pages. `config.js` lleva la dirección y la clave **pública** de Supabase.
+- `supabase/migrations/`: tablas, permisos y cubo privado de archivos.
+- `supabase/functions/usuarios/`: alta de usuarios y contraseñas nuevas, solo para administradores.
+- `pruebas/`: `entorno.sql` y `permisos.sql` comprueban los permisos en un PostgreSQL local; `web.js` recorre la página.
+
+Este repositorio no contiene datos. Nunca subas aquí copias de seguridad, documentos ni la clave secreta de Supabase.
+
+| Permiso | Alcance |
+|---|---|
+| Administrador | Todo, también usuarios |
+| Jefe de cocina | Todo menos usuarios |
+| Cocina | Ve día, producción, productos y fichas; marca tareas. No ve horarios, bajas, pedidos ni proveedores |
