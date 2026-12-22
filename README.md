@@ -5,7 +5,7 @@ Gestión diaria de cocina: previsión, eventos, producción, pedidos, inventario
 - `web/`: la página que se publica con GitHub Pages. `config.js` lleva la dirección y la clave **pública** de Supabase.
 - `supabase/migrations/`: tablas, permisos y cubo privado de archivos.
 - `supabase/functions/usuarios/`: alta de usuarios y contraseñas nuevas, solo para administradores.
-- `pruebas/`: `entorno.sql` y `permisos.sql` comprueban los permisos en un PostgreSQL local; `web.js` recorre la página.
+- `pruebas/`: `entorno.sql` y `permisos.sql` comprueban los permisos en un PostgreSQL local; `web.js` recorre la página y `fallos.js` vigila que no vuelvan los fallos corregidos. Necesitan PostgreSQL en el puerto 5544 y PostgREST en el 3055.
 
 Este repositorio no contiene datos. Nunca subas aquí copias de seguridad, documentos ni la clave secreta de Supabase.
 

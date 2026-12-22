@@ -1,24 +1,24 @@
 /* Conexión con Supabase: sesión, datos en tiempo real, archivos y usuarios.
-   Da a index.html la misma interfaz de datos que usaba (collection/doc) a través de window.claude.use('db'). */
+   index.html la usa a través de window.NUBE. */
 (()=>{
 const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
 const {url,clave}=window.CONFIG||{},ROL={admin:'Administrador',jefe:'Jefe de cocina',cocina:'Cocina'},CAR={eventos:'Eventos',pedidos:'Pedidos y albaranes',fichas:'Fichas técnicas',horarios:'Horarios',otros:'Otros'};
 const VISTAS={cocina:['hoy','produccion','archivos']};
 let sb=null,yo=null,redibuja=()=>{},aviso=()=>{};
-const N=window.NUBE={get rol(){return yo?.rol},ve:v=>!!yo&&v!='importar'&&(v!='usuarios'||yo.rol=='admin')&&(!VISTAS[yo.rol]||VISTAS[yo.rol].includes(v)),conecta(r,t){redibuja=r;aviso=t}};
-const falla=e=>{const m=e?.message||String(e);if(/Invalid login/i.test(m))return'Correo o contraseña incorrectos.';if(/row-level security|permission denied/i.test(m))return'No tienes permiso para este cambio.';if(/fetch|network/i.test(m))return'No hay conexión con el servidor.';return m};
+const N=window.NUBE={get rol(){return yo?.rol},ve:v=>!!yo&&(v!='usuarios'||yo.rol=='admin')&&(!VISTAS[yo.rol]||VISTAS[yo.rol].includes(v)),conecta(r,t){redibuja=r;aviso=t}};
+const RED=/fetch|network|load failed|abort|timed? ?out|connection/i,falla=e=>{const m=e?.message||String(e);if(/Invalid login/i.test(m))return'Correo o contraseña incorrectos.';if(/row-level security|permission denied/i.test(m))return'No tienes permiso para este cambio.';if(RED.test(m))return'No hay conexión con el servidor.';return m};
 /* ---------- datos ---------- */
-const cache={},oyen={},filtro={};let canal=null;
-const emite=c=>oyen[c]?.({metadata:{fromCache:false},docs:[...cache[c]].map(([id,x])=>({id,data:()=>x.d}))});
+const cache={},oyen={},filtro={};
+const emite=c=>oyen[c]?.(Object.fromEntries([...cache[c]].map(([id,x])=>[id,x.d])));
 const mete=(c,id,d,t)=>{const a=cache[c]?.get(id);if(!cache[c]||a&&Date.parse(t)<Date.parse(a.t))return;cache[c].set(id,{d,t});emite(c)};
 async function carga(c){const M=new Map;for(let i=0;;i+=1000){let q=sb.from('docs').select('id,data,updated_at').eq('col',c).order('id').range(i,i+999);if(filtro[c])q=q.gte('data->>'+filtro[c][0],filtro[c][1]);const {data,error}=await q;if(error)throw error;for(const r of data)M.set(r.id,{d:r.data,t:r.updated_at});if(data.length<1000)break}
  for(const [id,x] of cache[c]||[]){const y=M.get(id);if(y&&Date.parse(y.t)<Date.parse(x.t))M.set(id,x)}cache[c]=M;emite(c)}
 let ult=0;async function refresca(){if(!sb||!yo||Date.now()-ult<3000)return;ult=Date.now();try{await Promise.all(Object.keys(oyen).map(carga))}catch(e){aviso('Sin sincronizar: '+falla(e))}}
-function escucha(){let primera=true;canal=sb.channel('docs').on('postgres_changes',{event:'*',schema:'public',table:'docs'},p=>{if(p.eventType=='DELETE'){const {col,id}=p.old;if(cache[col]?.delete(id))emite(col)}else mete(p.new.col,p.new.id,p.new.data,p.new.updated_at)}).subscribe(s=>{if(s=='SUBSCRIBED'){if(!primera)refresca();primera=false}})}
+function escucha(){let primera=true;sb.channel('docs').on('postgres_changes',{event:'*',schema:'public',table:'docs'},p=>{if(p.eventType=='DELETE'){const {col,id}=p.old;if(cache[col]?.delete(id))emite(col)}else mete(p.new.col,p.new.id,p.new.data,p.new.updated_at)}).subscribe(s=>{if(s=='SUBSCRIBED'){if(!primera)refresca();primera=false}})}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresca()});addEventListener('online',refresca);
-const red=e=>Object.assign(Error(falla(e)),{code:/fetch|network/i.test(e?.message||'')||e?.code==='503'?'unavailable':e?.code});
-const db={collection:c=>({where(k,o,v){filtro[c]=[k,v];return this},onSnapshot(f,no){if(c=='base'){setTimeout(()=>f({metadata:{fromCache:false},docs:[]}));return}oyen[c]=f;carga(c).catch(e=>no?.(red(e)))}}),
- doc(k){const i=k.indexOf('/'),col=k.slice(0,i),id=k.slice(i+1);return{async set(data){const {data:r,error}=await sb.from('docs').upsert({col,id,data}).select('updated_at').single();if(error)throw red(error);mete(col,id,data,r.updated_at)},async delete(){const {error}=await sb.from('docs').delete().eq('col',col).eq('id',id);if(error)throw red(error);if(cache[col]?.delete(id))emite(col)}}}};
+const espera=()=>AbortSignal.timeout?AbortSignal.timeout(15000):undefined,red=(e,s)=>Object.assign(Error(falla(e)),{code:!s||s==401||s==408||s==429||s>=500||RED.test(e?.message||'')?'unavailable':e?.code});
+const db={collection:c=>({where(k,o,v){filtro[c]=[k,v];return this},onSnapshot(f,no){oyen[c]=f;carga(c).catch(no)}}),
+ doc(k){const i=k.indexOf('/'),col=k.slice(0,i),id=k.slice(i+1);return{async set(data){const {data:r,error,status}=await sb.from('docs').upsert({col,id,data}).select('updated_at').abortSignal(espera()).single();if(error)throw red(error,status);mete(col,id,data,r.updated_at)},async delete(){const {error,status}=await sb.from('docs').delete().eq('col',col).eq('id',id).abortSignal(espera());if(error)throw red(error,status);if(cache[col]?.delete(id))emite(col)}}}};
 /* ---------- sesión ---------- */
 const pinta=h=>{$('#nav').hidden=true;$('#main').innerHTML='<section style="max-width:420px">'+h+'</section>'};
 const cuadro=(id,t,campos,b,extra='')=>`<h1>${t}</h1><form id="${id}" style="display:grid;gap:14px">${campos}<p class="bad" id="err" role="alert"></p><button class="p">${b}</button>${extra}</form>`;
@@ -28,9 +28,9 @@ const ok=r=>{if(r.error)throw r.error;return r.data};
 const entrar=()=>new Promise(fin=>{pinta(cuadro('fe','Entrar',C('co','Correo','email','username')+C('cl','Contraseña','password','current-password'),'Entrar','<button type="button" class="t" id="olv">He olvidado la contraseña</button>'));
  envia('fe',async()=>{ok(await sb.auth.signInWithPassword({email:$('#co').value.trim(),password:$('#cl').value}));fin()});
  $('#olv').onclick=async()=>{const c=$('#co').value.trim();if(!c)return $('#err').textContent='Escribe primero tu correo.';const {error}=await sb.auth.resetPasswordForEmail(c,{redirectTo:location.origin+location.pathname});$('#err').textContent=error?falla(error):'Si el correo está dado de alta, recibirás un enlace. Si no llega, pide al administrador una contraseña nueva.'}});
-const nueva=()=>new Promise(fin=>{pinta(cuadro('fn','Contraseña nueva',C('n1','Contraseña nueva (10 caracteres o más)','password','new-password','minlength="10"')+C('n2','Repítela','password','new-password'),'Guardar'));envia('fn',async()=>{if($('#n1').value!=$('#n2').value)throw Error('Las dos contraseñas no coinciden.');ok(await sb.auth.updateUser({password:$('#n1').value}));fin()})});
-const salir=async()=>{await sb.auth.signOut();location.reload()};
-let listo;async function sesion(){
+const nueva=can=>new Promise(fin=>{pinta(cuadro('fn','Contraseña nueva',C('n1','Contraseña nueva (10 caracteres o más)','password','new-password','minlength="10"')+C('n2','Repítela','password','new-password'),'Guardar',can?'<button type="button" id="noc">Cancelar</button>':''));if(can)$('#noc').onclick=()=>fin(false);envia('fn',async()=>{if($('#n1').value!=$('#n2').value)throw Error('Las dos contraseñas no coinciden.');ok(await sb.auth.updateUser({password:$('#n1').value}));fin(true)})});
+const salir=async()=>{if(yo&&N.pendientes().length&&!confirm('Hay cambios sin guardar por falta de conexión. Se enviarán cuando vuelvas a entrar en este dispositivo. ¿Salir?'))return;await sb.auth.signOut();location.reload()};
+async function sesion(){
  if(!url||!clave){pinta('<h1>Falta conectar Supabase</h1><p>Rellena la dirección y la clave pública del proyecto en config.js.</p>');return new Promise(()=>{})}
  let recupera=/type=recovery/.test(location.hash);sb=window.supabase.createClient(url,clave);sb.auth.onAuthStateChange(e=>{if(e=='PASSWORD_RECOVERY')recupera=true;if(e=='SIGNED_OUT'&&yo)location.reload()});
  for(;;){const {data:{session}}=await sb.auth.getSession();if(!session){await entrar();continue}if(recupera){await nueva();recupera=false;history.replaceState(null,'',location.pathname)}
@@ -39,7 +39,9 @@ let listo;async function sesion(){
   yo=data;break}
  document.body.dataset.rol=yo.rol;$('#nav').hidden=false;$('#main').innerHTML='<p>Cargando tus datos…</p>';
  $('#cuenta').innerHTML=`<span class="sm">${esc(yo.nombre||yo.correo)}</span><button class="t" data-a="miClave" style="color:#fff">Contraseña</button><button class="t" data-a="salir" style="color:#fff">Salir</button>`;escucha();return db}
-window.claude={use:async n=>n=='db'?(listo??=sesion()):null};
+N.abre=sesion;
+/* cambios aún no confirmados: se guardan en el dispositivo, por usuario, para no perderlos sin conexión o al cerrar */
+N.pendientes=L=>{const k='pendientes-'+yo.id;try{if(!L)return JSON.parse(localStorage.getItem(k)||'[]');L.length?localStorage.setItem(k,JSON.stringify(L)):localStorage.removeItem(k)}catch{}return[]};
 /* ---------- archivos ---------- */
 const jefe=()=>yo.rol!='cocina',carps=()=>jefe()?Object.keys(CAR):['fichas'];let car='eventos',lista=null,sube=false,gente=null;
 const cub=()=>sb.storage.from('archivos'),peso=n=>n>1e6?(n/1e6).toFixed(1).replace('.',',')+' MB':Math.ceil(n/1e3)+' kB';
@@ -57,7 +59,7 @@ const prueba=async f=>{try{await f()}catch(e){aviso(falla(e))}};
 N.X={salir,async pegaClave(i){const e=$('#'+i);try{const t=(await navigator.clipboard.readText()).trim();if(!t)return aviso('No hay nada copiado.');e.value=t;aviso('Contraseña pegada')}catch{e.focus();aviso('Tu navegador no deja pegar con el botón. Mantén pulsado el campo y elige Pegar.')}},
  verClave(i,b){const e=$('#'+i),v=e.type=='password';e.type=v?'text':'password';b.textContent=v?'Ocultar':'Mostrar';b.setAttribute('aria-pressed',v)},
  async copiaClave(i){const e=$('#'+i);if(!e.value)return aviso('El campo está vacío.');try{await navigator.clipboard.writeText(e.value);aviso('Contraseña copiada')}catch{e.type='text';e.select();aviso('Seleccionada. Mantén pulsado y elige Copiar.')}},
- async miClave(){if(N.fuera)return;N.fuera=true;await nueva();N.fuera=false;$('#nav').hidden=false;redibuja();aviso('Contraseña cambiada')},carpeta(i){car=i;lista=null;redibuja()},
+ async miClave(){if(N.fuera)return;N.fuera=true;const si=await nueva(true);N.fuera=false;$('#nav').hidden=false;redibuja();if(si)aviso('Contraseña cambiada')},carpeta(i){car=i;lista=null;redibuja()},
  abrirArch(i){const w=open('','_blank');if(w)w.opener=null;prueba(async()=>{try{const u=ok(await cub().createSignedUrl(car+'/'+i,300)).signedUrl;w?w.location=u:location=u}catch(e){w?.close();throw e}})},
  borrarArch(i){if(confirm('¿Borrar '+i.replace(/^\d{13}-/,'')+'? No se puede recuperar.'))prueba(async()=>{ok(await cub().remove([car+'/'+i]));lee();aviso('Archivo borrado')})},
  creaU(){prueba(async()=>{const n=$('#u-n').value.trim(),correo=$('#u-c').value.trim(),c=genera();if(!n||!correo)throw Error('Escribe el nombre y el correo.');await funcion({accion:'crear',nombre:n,correo,rol:$('#u-r').value,clave:c});gente=null;$('#u-n').value=$('#u-c').value='';redibuja();muestra(n,c)})},
