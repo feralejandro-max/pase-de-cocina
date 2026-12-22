@@ -9,6 +9,13 @@ Gestión diaria de cocina: previsión, eventos, producción, pedidos, inventario
 
 Este repositorio no contiene datos. Nunca subas aquí copias de seguridad, documentos ni la clave secreta de Supabase.
 
+## Seguridad
+
+- Los permisos se aplican en la base de datos (`supabase/migrations`), no solo en la página.
+- Registro cerrado, verificación en dos pasos, cierre automático en dispositivos compartidos e historial de 90 días.
+- La página solo ejecuta código propio y solo se comunica con su proyecto de Supabase.
+- `pruebas/seguridad.js` y `pruebas/permisos.sql` lo comprueban.
+
 | Permiso | Alcance |
 |---|---|
 | Administrador | Todo, también usuarios |
