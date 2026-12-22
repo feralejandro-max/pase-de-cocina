@@ -1,6 +1,6 @@
 // Prueba la web con PostgreSQL y PostgREST reales; sesión, archivos, función y tiempo real son simulados.
 const {chromium}=require('playwright'),fs=require('fs'),http=require('http'),cr=require('crypto'),{execFileSync}=require('child_process');
-const W=__dirname+'/../web/',U='https://pgzswncmftttzqtphybq.supabase.co'/* interceptado: nunca sale del equipo */,cl={'admin@x.es':'clave-admin'},arch={},socks=new Set;const est={fallos:0};
+const W=__dirname+'/../',U='https://pgzswncmftttzqtphybq.supabase.co'/* interceptado: nunca sale del equipo */,cl={'admin@x.es':'clave-admin'},arch={},socks=new Set;const est={fallos:0};
 const sql=q=>execFileSync('psql',['-h','127.0.0.1','-p','5544','-U','postgres','-d',process.env.PGDATABASE||'postgres','-qAtc',q]).toString().trim();
 const b64=o=>Buffer.from(JSON.stringify(o)).toString('base64url');
 const jwt=(id,e,aal='aal1')=>{const h=b64({alg:'HS256',typ:'JWT'})+'.'+b64({sub:id,email:e,role:'authenticated',aal,exp:Date.now()/1e3+3600|0});return h+'.'+cr.createHmac('sha256','secreto-local-de-pruebas-0123456789abcdef').update(h).digest('base64url')};
