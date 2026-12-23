@@ -21,10 +21,10 @@ const cerca=(L,r)=>L.reduce((a,b)=>Math.abs(b.r-r)<Math.abs(a.r-r)?b:a);
 function pkg(P){const dias={};let ts='';for(const I of P){const cab=I.find(i=>i.s=='Date'&&i.x<60);if(!cab)continue;ts=ts||impreso(I);
   const H=I.filter(i=>Math.abs(i.y-cab.y)<4),pos=n=>H.find(i=>i.s==n),tot=pos('Total'),K=H.filter(i=>/^[A-Z]{3,5}$/.test(i.s)&&i.s!='Total');
   for(const n of ['Rooms','Adults','Children','Total'])if(!pos(n))throw Error('Al PKG le falta la columna '+n);if(!K.length)throw Error('El PKG no trae desayunos ni comidas');
-  const cols=[{k:'hab',r:pos('Rooms').r},{k:'ad',r:pos('Adults').r},{k:'ni',r:pos('Children').r},...H.filter(i=>/^(Arr|Dep)\./.test(i.s)).map(i=>({k:'',r:i.r})),...K.map(i=>({k:i.s,r:i.r})),{k:'tot',r:tot.r}];
+  const cols=[{k:'hab',r:pos('Rooms').r},{k:'ad',r:pos('Adults').r},{k:'ni',r:pos('Children').r},...H.filter(i=>/^(Arr|Dep)\./.test(i.s)).map(i=>{const u=I.find(j=>/^(Prs|Rms)\.$/.test(j.s)&&i.y-j.y>4&&i.y-j.y<14&&Math.abs((j.x+j.r-i.x-i.r)/2)<12);return{k:u?(i.s[0]=='A'?'l':'s')+(u.s[0]=='P'?'p':'h'):'',r:i.r}}),...K.map(i=>({k:i.s,r:i.r})),{k:'tot',r:tot.r}];
   for(const f of I.filter(i=>FE.test(i.s)&&i.x<60&&i.y<cab.y)){const d=fe(f.s),o={c:{}};
    for(const i of I)if(Math.abs(i.y-f.y)<4&&/^[\d.,]+$/.test(i.s)){const c=cerca(cols,i.r),n=+i.s.replace(/[.,]/g,'');if(!c.k)continue;if(/^[A-Z]/.test(c.k))o.c[c.k]=n;else o[c.k]=n}
-   for(const k of ['hab','ad','ni','tot'])if(o[k]==null)throw Error('No leo bien el PKG del '+f.s);
+   for(const k of ['hab','ad','ni','lp','sp','lh','sh','tot'])if(o[k]==null)throw Error('No leo bien el PKG del '+f.s);
    if(Object.values(o.c).reduce((a,b)=>a+b,0)!=o.tot)throw Error('Los servicios del '+f.s+' no suman el total del PKG');delete o.tot;dias[d]=o}
  }
  if(!Object.keys(dias).length)throw Error('El PKG no tiene días');return{tipo:'pkg',ts,dias}}
