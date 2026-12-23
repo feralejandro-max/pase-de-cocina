@@ -7,6 +7,11 @@ const clave=t=>sin(t).replace(/\b\w*\d\w*\b/g,'').replace(/ +/g,' ').trim()||sin
 const NO=/\b(des)?montaje\b|\bset ?up\b|barra libre|open bar|\bcopas?\b|\bbloqueo\b|\btickets?\b|\bgastos?\b|\breservado\b|\bcomprobacion\b/,
  SI=/coffee|\bcafe\b|finger|buffet|\bbufe|lunch|dinner|breakfast|brunch|almuerzo|\bcomida|\bcena|desayuno|\bcoc?k?t(ai|e)l|\bvi[nñ]o|banquete|\bboda|welcome (drink|recep)|aperitivo|merienda|catering|canape|snack|picnic|menu/;
 const deCocina=(t,man={})=>{const k=clave(t);return k in man?!!man[k]:!NO.test(k)&&SI.test(k)};
+/* Un mismo nombre corto para cada servicio, venga como venga escrito; null si no es uno de los habituales */
+const COMO=[[/coffee/,'Coffee break'],[/finger/,'Finger buffet'],[/working lunch/,'Working lunch'],[/working breakfast/,'Working breakfast'],[/(?=.*(buffet|bufe|media pension))(?=.*(dinner|\bcena))/,'Cena buffet'],[/(?=.*(buffet|bufe|media pension))(?=.*(lunch|almuerzo|comida))/,'Almuerzo buffet'],[/breakfast|desayuno/,'Desayuno'],[/buffet|\bbufe/,'Buffet'],[/\bcoc?k?t(ai|e)l|\bcock/,'Cóctel'],[/\bvi[nñ]o/,'Vino español'],[/welcome (drink|recep)/,'Welcome drink'],[/dinner|\bcena/,'Cena'],[/lunch|almuerzo|\bcomida/,'Almuerzo']];
+const nombre=t=>{const k=sin(t);return NO.test(k)||!SI.test(k)?null:COMO.find(c=>c[0].test(k))?.[1]||null};
+/* ¿el texto original añade algo (código, grupo, motivo) al nombre corto? */
+const extra=t=>!!sin(t).replace(/\b(coffee|break|finger|buffet|bu|working|lunch|breakfast|dinner|cena|almuerzo|comida|desayuno|media|pension|coc?k?t(ai|e)l|vino|espanol|welcome|drink|de)\b/g,'').trim();
 async function paginas(buf){const P=await import('./pdf/pdf.min.mjs?v=5.4.624');P.GlobalWorkerOptions.workerSrc='pdf/pdf.worker.min.mjs?v=5.4.624';
  const T=P.getDocument({data:new Uint8Array(buf)}),D=await T.promise,R=[];for(let i=1;i<=D.numPages;i++){const c=await(await D.getPage(i)).getTextContent();R.push(c.items.filter(x=>x.str.trim()).map(x=>({s:x.str.trim(),x:x.transform[4],y:x.transform[5],r:x.transform[4]+x.width})))}
  await T.destroy();return R}
@@ -44,4 +49,4 @@ function eventos(P){const dias={};let ts='',C=null,d='',b=null,e=null,n=0,ids=0,
  return{tipo:'eventos',ts,dias}}
 async function lee(file){let P;try{P=await paginas(await file.arrayBuffer())}catch(e){throw Error('No puedo abrir este archivo como PDF')}
  const t=P.flat().map(i=>i.s).join(' ');if(/PKG BREAKFAST|pkgforecast/i.test(t))return pkg(P);if(/Event List Detailed/i.test(t))return eventos(P);throw Error('No es una lista de eventos ni un PKG')}
-return{lee,deCocina,clave}})();
+return{lee,deCocina,clave,nombre,extra}})();
