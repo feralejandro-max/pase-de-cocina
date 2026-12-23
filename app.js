@@ -12,7 +12,7 @@ const norm=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u03
 /* ---------- datos ---------- */
 const COLS=['dias','eventos','productos','proveedores','recetas','equipo','turnos','tareas','hechas','pedidos','mermas','ajustes','comedor'];
 const S=Object.fromEntries(COLS.map(c=>[c,{}]));let db=null,memo={};
-const ui={v:'hoy',d:hoy(),w:lunes(hoy()),y:new Date().getFullYear(),q:{},f:''};
+const ui={v:'hoy',d:hoy(),h:hoy(),w:lunes(hoy()),y:new Date().getFullYear(),q:{},f:''};
 const all=c=>Object.entries(S[c]).map(([id,x])=>({id,...x})),byN=(a,b)=>(a.nombre||'').localeCompare(b.nombre||'','es'),byE=(a,b)=>(a.orden??999)-(b.orden??999)||(a.partida||'').localeCompare(b.partida||'')||byN(a,b);
 /* cola de guardado: 4 a la vez, un solo envío por documento y reintentos; pend tapa las lecturas hasta que se confirma */
 const pend={},vivos=new Set();
@@ -36,6 +36,7 @@ const turno=k=>{const u=set()['t'+k];return u?[TU[k][0],u[0],u[1],u[2]]:TU[k]};
 function m(k,f){return k in memo?memo[k]:memo[k]=f()}
 function cov(d,s){return m('c'+d+s,()=>{const x=S.dias[d]||{},g=set();
  if(isN(x['r_'+s]))return{n:+x['r_'+s]};if(isN(x[s]))return{n:+x[s]};
+ if(s=='desayuno'&&x.pkg)return{n:(x.pkg.c.BFKA||0)+(x.pkg.c.BFKC||0)+(x.pkg.c.BKF||0)};
  if(s=='desayuno')return isN(x.pax)?{n:Math.round(x.pax*g.capt/100),est:1}:{n:0,est:1,no:1};
  if(s=='personal')return{n:+g.personal||0,est:1};
  const h=[];for(let i=1;i<=5&&h.length<4;i++){const y=S.dias[add(d<hoy()?d:hoy(),-7*i+(dow(d)-dow(d<hoy()?d:hoy())))];const v=y&&(isN(y['r_'+s])?y['r_'+s]:y[s]);if(isN(v))h.push(+v)}
@@ -81,7 +82,7 @@ const evs2=t=>all('eventos').filter(e=>e.fecha>=t&&e.fecha<=add(t,14)&&e.estado!
 function preguntas(){const q=[],g=S.ajustes.main||{},t=hoy(),P=(id,t,w,h)=>q.push({id,t,w,h}),b=(a,i,l)=>`<button data-a="${a}" data-i="${esc(i)}">${l}</button>`;
  for(const o of all('pedidos'))if(o.estado=='enviado'&&o.entrega<=t)P('rec'+o.id,`¿Ha llegado el pedido de ${S.proveedores[o.proveedor]?.nombre||'proveedor'}?`,`Entrega prevista ${fd(o.entrega)}. Al confirmarlo suma al stock de los productos que ya hayas contado.`,b('recibir',o.id,'Revisar y recibir'));
  const y=add(t,-1),x=S.dias[y];if(x&&(!isN(x.r_desayuno)||!isN(x.r_comida)||!isN(x.r_cena)))P('real'+y,'¿Cuántos cubiertos hubo ayer de verdad?','Corrige el stock y mejora la previsión de los próximos '+DL[dow(y)]+'.',campo('dias',y,'r_desayuno','Desayuno',x.r_desayuno)+campo('dias',y,'r_comida','Comida',x.r_comida)+campo('dias',y,'r_cena','Cena',x.r_cena)+campo('dias',y,'r_ventas','Ventas comida €',x.r_ventas));
- const f=[];for(let i=0;i<7;i++){const d=add(t,i);if(!isN(S.dias[d]?.pax)&&!isN(S.dias[d]?.desayuno))f.push(d)}
+ const f=[];for(let i=0;i<7;i++){const d=add(t,i);if(!S.dias[d]?.pkg&&!isN(S.dias[d]?.pax)&&!isN(S.dias[d]?.desayuno))f.push(d)}
  if(f.length)P('pax'+f[0],'¿Cuántos huéspedes hay estos días?','Sin este dato no puedo calcular desayunos ni pedidos.',f.slice(0,4).map(d=>campo('dias',d,'pax',fd(d),'')).join(''));
  const vis=new Set;for(const e of all('eventos').sort((a,b)=>a.fecha<b.fecha?-1:1)){if(e.fecha<t||e.fecha>add(t,30)||e.estado=='cancelado'||vis.has(e.nombre))continue;vis.add(e.nombre);const n=`${e.nombre} (${fd(e.fecha)})`,z=b('editar','eventos/'+e.id,'Abrir evento');
   if(!(e.menu||[]).length&&!e.carta)P('em'+e.id,`¿Qué menú lleva ${n}?`,'Sin menú no entra en producción ni en pedidos.',z);else if(!+e.pax)P('ep'+e.id,`¿Cuántos comensales tiene ${n}?`,'',z);
@@ -111,21 +112,42 @@ function preguntas(){const q=[],g=S.ajustes.main||{},t=hoy(),P=(id,t,w,h)=>q.pus
  const z=g.pospuestas||{},ur=x=>/^e[mpca]/.test(x.id)&&S.eventos[x.id.slice(2)]?.fecha<=add(t,3)&&!/^Grupo/.test(S.eventos[x.id.slice(2)].nombre)?0:1;return q.filter(x=>!(z[x.id]>t)).sort((a,b)=>ur(a)-ur(b))}
 /* ---------- vistas ---------- */
 const V={hoy:'Hoy',prevision:'Previsión',produccion:'Producción',pedidos:'Pedidos',stock:'Inventario',costes:'Escandallos',horarios:'Horarios',ajustes:'Ajustes'};
-const dia=(a='dia')=>`<div class="row"><button data-a="${a}" data-i="-1" aria-label="Anterior">←</button><button data-a="${a}" data-i="0">${a=='dia'?'Hoy':'Esta semana'}</button><button data-a="${a}" data-i="1" aria-label="Siguiente">→</button></div>`;
+const dia=(a='dia')=>`<div class="row"><button data-a="${a}" data-i="-1" aria-label="Anterior">←</button><button data-a="${a}" data-i="0">${a=='sem'?'Esta semana':'Hoy'}</button><button data-a="${a}" data-i="1" aria-label="Siguiente">→</button></div>`;
 const tarHoy=()=>{const t=hoy();return all('tareas').filter(x=>x.frec=='diaria'||(x.frec=='semanal'&&(x.dias||[]).includes(dow(t)))||(x.frec=='mensual'&&+x.diaMes==D(t).getDate())||(x.frec=='una vez'&&(x.fecha==t||(x.fecha<t&&!x.fin)))).sort((a,b)=>(a.hora||'99')<(b.hora||'99')?-1:1)};
 const hecha=(d,k)=>!!S.hechas[d]?.ids?.[k];
 const vacio=()=>!['productos','recetas','equipo','tareas','eventos','dias'].some(c=>Object.keys(S[c]).length);
+/* Datos de los PDF de Opera: S.dias[d].pkg (ocupación y servicios) y S.dias[d].actos (lista de eventos) */
+const PK={BFKA:'Desayuno adultos',BFKC:'Desayuno niños',DINA:'Cena adultos',LUNA:'Almuerzo adultos'};
+const coc=e=>LECTOR.deCocina(e.t,S.ajustes.main?.actos),frase=s=>/[a-zà-ÿ]/.test(s)?s:s.charAt(0)+s.slice(1).toLowerCase();
+const PROV={TEN:'sin confirmar',OPT:'opción'},cuando=ts=>{const [d,h]=ts.split(' ');return fd(d,{day:'numeric',month:'long'})+(h?' a las '+h:'')};
+function opera(){const d=ui.h,t=hoy(),x=S.dias[d]||{},k=x.pkg,A=x.actos,C=(A||[]).filter(coc),R=(A||[]).filter(e=>!coc(e)),edit=NU.rol!='cocina',W=Array.from({length:7},(_,i)=>add(lunes(d),i));
+ const viejo=ts=>d>=t&&ts&&add(ts.slice(0,10),3)<t,fuente=(n,ts)=>ts?`<span class="${viejo(ts)?'bad':''}">${n} del ${cuando(ts)}</span>`:`<span class="bad">Falta ${n} de esta semana</span>`;
+ const tk=(h,n,s)=>`<div><h3>${h}</h3><span class="big">${n}</span><span class="sm mut">${s}</span></div>`,otros=k?Object.keys(k.c).filter(c=>!PK[c]):[];
+ const fila=(e,b)=>`<li class="ev"><b class="r">${esc(e.h.split('-')[0])}<span class="sm mut">${esc(e.h.split('-')[1])}</span></b><span class="g"><b>${esc(frase(e.t))}</b>${PROV[e.e]?` <span class="tag">${PROV[e.e]}</span>`:''}<br><span class="sm mut">${esc([e.b,e.l].filter(Boolean).join(' · '))}</span>${b?`<br><button class="t sm" data-a="acto" data-i="${esc(LECTOR.clave(e.t))}">${b}</button>`:''}</span><span class="pax"><b>${esc(e.g||e.p||'?')}</b> <span class="sm mut">pers.</span></span></li>`;
+ return `<section><div class="row"><h1 class="g">${esc(fd(d,{weekday:'long',day:'numeric',month:'long'}).replace(/^./,c=>c.toUpperCase()))}</h1>${dia('hdia')}</div>
+ ${k?`<div class="rail"><div class="bar"></div><div class="tk pk">${tk('Ocupación',k.hab,'habitaciones')}${tk('Huéspedes',nf(k.ad+k.ni),`${k.ad} adultos · ${k.ni} niños`)}${Object.keys(PK).map(c=>tk(PK[c],k.c[c]??0,c)).join('')}${otros.map(c=>tk('Otro servicio',k.c[c],esc(c))).join('')}</div></div>`:'<p class="mut">No tengo la ocupación de este día. Sube el PKG de esta semana.</p>'}
+ <div class="row"><div class="g"><p class="sm">${fuente('PKG',k?.ts)} · ${fuente('Event List',x.evTs)}${[k?.ts,x.evTs].some(viejo)?'. Tienen más de 3 días: sube los últimos.':''}</p></div>${edit?`<button class="p" data-a="eligePdf">Subir PDF de Opera</button>`:''}</div></section>
+ <section><h2>Eventos de cocina</h2>${!A?'<p class="mut">No tengo los eventos de este día. Sube el Event List Detailed de esta semana.</p>':C.length?`<ul class="l">${C.map(e=>fila(e,ui.ed&&edit?'No es de cocina':'')).join('')}</ul>`:'<p>Ningún evento con comida este día.</p>'}
+ ${A?.length?`<div class="row">${R.length?`<button class="t" data-a="ocultos">${ui.oc?'Esconder':'Ver'} ${R.length==1?'el acto sin cocina':`los ${R.length} actos sin cocina`}</button>`:''}${C.length&&edit?`<button class="t" data-a="corrige">${ui.ed?'Terminar':'Quitar un tipo de evento'}</button>`:''}</div>${ui.oc&&R.length?`<ul class="l">${R.map(e=>fila(e,edit?'Sí es de cocina':'')).join('')}</ul>`:''}`:''}</section>
+ <section><h2>La semana</h2><div class="scroll"><table class="sem"><thead><tr><th>Día</th><th class="r">Habita&shy;ciones</th><th class="r">Adultos</th><th class="r">Niños</th><th class="r">Desayuno adultos</th><th class="r">Desayuno niños</th><th class="r">Cena adultos</th><th class="r">Almuerzo adultos</th><th class="r">Eventos</th></tr></thead><tbody>${W.map(w=>{const y=S.dias[w]||{},q=y.pkg;return `<tr class="${w==d?'sel':''}"><td><button class="t" data-a="verDia" data-i="${w}">${fd(w)}</button></td>${[q?.hab,q?.ad,q?.ni,...Object.keys(PK).map(c=>q?q.c[c]??0:null),y.actos?y.actos.filter(coc).length:null].map(n=>`<td class="r">${n==null?'–':nf(n)}</td>`).join('')}</tr>`}).join('')}</tbody></table></div></section>`}
+/* Guarda lo leído en cada día sin tocar lo demás; un PDF más antiguo que lo guardado pide confirmación */
+async function subeOpera(fs){const antes={},ok=[],mal=[];toast('Leyendo '+(fs.length==1?'el PDF':fs.length+' PDF')+'…');
+ for(const f of fs)try{const r=await LECTOR.lee(f),[c,ts]=r.tipo=='pkg'?['pkg','PKG']:['actos','Event List'],ds=Object.keys(r.dias).sort(),v=d=>(c=='pkg'?S.dias[d]?.pkg?.ts:S.dias[d]?.evTs)||'';
+  if(ds[0]<add(hoy(),-119))throw Error('es de hace más de cuatro meses');const n=ds.map(v).sort().at(-1);
+  if(n>r.ts&&!confirm(`Este ${ts} es del ${cuando(r.ts)} y ya tengo uno más nuevo, del ${cuando(n)}. ¿Lo cambio por el antiguo?`))continue;
+  for(const d of ds){const o=S.dias[d];if(!(d in antes))antes[d]=o||null;save('dias',d,{...o,fecha:d,...(c=='pkg'?{pkg:{ts:r.ts,...r.dias[d]}}:{actos:r.dias[d],evTs:r.ts})})}
+  ok.push(`${ts} del ${fd(ds[0],{day:'numeric',month:'short'})} al ${fd(ds.at(-1),{day:'numeric',month:'short'})}`);if(!ds.includes(ui.h))ui.h=ds.includes(hoy())?hoy():ds[0]}catch(e){mal.push(`${f.name}: ${e.message}`)}
+ later();if(mal.length)toast('No he guardado '+mal.join('. '));else if(ok.length)toast('Guardado: '+ok.join(' y '),()=>{for(const [d,o] of Object.entries(antes))o?save('dias',d,o):del('dias',d)});else $('#toast').hidden=true}
 const F={
 hoy(){const t=hoy();if(vacio())return `<section><h1>Vamos a montar tu cocina</h1><p>Primero creo tu rutina diaria. Después te pregunto lo que falta: cubiertos, proveedores, equipo y platos. Con eso calculo producción, pedidos y horarios.</p><div class="row"><button class="p" data-a="rutina">Empezar con mis datos</button></div></section><section><h2>Lo que haré con tus datos</h2><ul class="l"><li>Ocupación y reservas se convierten en raciones por partida.</li><li>Las raciones y tu stock se convierten en un pedido por proveedor.</li><li>Los precios de tus albaranes actualizan los escandallos.</li><li>La carga de cada día decide los libres del equipo.</li></ul></section>`;
- const Q=preguntas(),E=evs(t),pr=prod(t),au=[];
+ const Q=preguntas(),pr=prod(t),au=[];
  for(const p of all('proveedores')){const o=pedido(p.id);if(o.lim==t&&o.L.some(l=>l.c>0))au.push([`Enviar pedido a ${p.nombre}${p.corte?' antes de las '+p.corte:''} · ${eu(o.tot)}`,'pedidos'])}
  for(const o of all('pedidos'))if(o.estado=='enviado'&&o.entrega==t)au.push(['Recibir a '+(S.proveedores[o.proveedor]?.nombre||'proveedor'),'pedidos']);
  if(pr.length)au.push([`Producción: ${pr.filter(x=>!hecha(t,'p-'+x.r.id)).length} de ${pr.length} elaboraciones pendientes`,'produccion']);
  const eq=all('equipo').filter(e=>turno(cod(e,t)||'L')[3]),T=tarHoy();
- return `<section><h1>${esc(fd(t,{weekday:'long',day:'numeric',month:'long'}).replace(/^./,c=>c.toUpperCase()))}</h1><div class="rail"><div class="bar"></div><div class="tk">${Object.keys(SV).map(s=>{const c=cov(t,s);return `<div><h3>${SV[s]}</h3><span class="big ${c.est?'est':''}">${c.no?'?':c.n}</span><span class="sm mut">${c.no?'falta el dato':c.est?'estimado':'previsto'}</span></div>`}).join('')}${E.map(e=>`<div><h3>${esc(e.nombre)}</h3><span class="big">${esc(e.pax||'?')}</span><span class="sm mut">${esc([e.hora,e.salon,e.estado].filter(Boolean).join(' · '))}</span>${e.alergias?`<ul><li>${esc(e.alergias)}</li></ul>`:''}</div>`).join('')}</div></div></section>
- <div class="two">${NU.rol=="cocina"?"":`<section><h2>Te pregunto</h2>${Q.length?Q.slice(0,ui.mas?99:4).map(q=>`<div class="q"><b>${esc(q.t)}</b>${q.w?`<span class="sm mut">${esc(q.w)}</span>`:''}<div class="row">${q.h}<button class="t" data-a="posponer" data-i="${esc(q.id)}">Preguntar mañana</button></div></div>`).join('')+(Q.length>4?`<button data-a="mas">${ui.mas?'Ver menos':`Ver ${Q.length-4} preguntas más`}</button>`:''):'<p class="mut">No me falta ningún dato ahora mismo.</p>'}</section>`}
+ return opera()+(ui.h!=t?'':`<div class="two">${NU.rol=="cocina"?"":`<section><h2>Te pregunto</h2>${Q.length?Q.slice(0,ui.mas?99:4).map(q=>`<div class="q"><b>${esc(q.t)}</b>${q.w?`<span class="sm mut">${esc(q.w)}</span>`:''}<div class="row">${q.h}<button class="t" data-a="posponer" data-i="${esc(q.id)}">Preguntar mañana</button></div></div>`).join('')+(Q.length>4?`<button data-a="mas">${ui.mas?'Ver menos':`Ver ${Q.length-4} preguntas más`}</button>`:''):'<p class="mut">No me falta ningún dato ahora mismo.</p>'}</section>`}
  <section><div class="row"><h2 class="g">Tu día</h2><button data-a="nuevo" data-i="tareas">Añadir tarea</button></div><ul class="l">${au.map(a=>`<li><button class="t" data-a="ir" data-i="${a[1]}">${esc(a[0])}</button></li>`).join('')}${T.map(x=>{const h=hecha(t,x.id);return `<li><label><input type="checkbox" id="h${x.id}" data-h="${x.id}" ${h?'checked':''}><span class="${h?'done':''}">${x.hora?`<b>${esc(x.hora)}</b> `:''}${esc(x.nombre)}</span></label><button class="t" data-a="editar" data-i="tareas/${x.id}">Editar</button></li>`}).join('')}</ul>${T.length?'':'<button data-a="rutina">Crear rutina de chef ejecutivo</button>'}
- ${rueda(t)?`<h3>Comedor de personal</h3><p>${esc(rueda(t))}</p>`:''}${eq.length?`<h3>En cocina hoy</h3><p>${eq.map(e=>`${esc(e.nombre)} (${turno(cod(e,t))[0].toLowerCase()})`).join(', ')}</p>`:''}</section></div>`},
+ ${rueda(t)?`<h3>Comedor de personal</h3><p>${esc(rueda(t))}</p>`:''}${eq.length?`<h3>En cocina hoy</h3><p>${eq.map(e=>`${esc(e.nombre)} (${turno(cod(e,t))[0].toLowerCase()})`).join(', ')}</p>`:''}</section></div>`)},
 prevision(){const ds=Array.from({length:14},(_,i)=>add(ui.d,i)),I=(d,k,p)=>`<input class="n" id="dias-${d}-${k}" type="number" min="0" inputmode="numeric" data-c="dias" data-i="${d}" data-k="${k}" value="${esc(S.dias[d]?.[k])}" placeholder="${p??''}" aria-label="${k} ${d}">`;
  return `<section><div class="row"><h1 class="g">Previsión y eventos</h1>${dia()}</div><p class="mut">Los números en gris son mi estimación. Escribe encima cuando tengas el dato.</p><div class="scroll"><table class="stack"><thead><tr><th>Día</th><th>Huéspedes</th><th>Desayuno</th><th>Comida</th><th>Cena</th><th>Personal</th><th>Eventos</th></tr></thead><tbody>${ds.map(d=>`<tr><td><b>${fd(d)}</b></td><td>${I(d,'pax')}</td>${Object.keys(SV).map(s=>{const c=cov(d,s);return `<td>${I(d,s,c.no?'':c.n)}</td>`}).join('')}<td>${evs(d).map(e=>`<button class="t" data-a="editar" data-i="eventos/${e.id}">${esc(e.nombre)} · ${esc(e.pax||'?')}</button>`).join('')}</td></tr>`).join('')}</tbody></table></div></section>
  <section><div class="row"><h2 class="g">Eventos</h2><button class="p" data-a="nuevo" data-i="eventos">Nuevo evento</button></div><ul class="l">${all('eventos').filter(e=>e.fecha>=hoy()).sort((a,b)=>a.fecha<b.fecha?-1:1).map(e=>{const c=(e.menu||[]).reduce((a,i)=>a+(S.recetas[i]?coste(S.recetas[i]):0),0)*(isN(e.porPax)?e.porPax:1);return `<li><button class="t g" style="flex:1" data-a="editar" data-i="eventos/${e.id}">${fd(e.fecha)} · ${esc(e.nombre)}<br><span class="sm mut">${esc(e.pax||'?')} comensales · ${esc(e.estado||'')} · ${c?`coste ${eu(c)} por persona, ${eu(c*(+e.pax||0))} en total`:e.carta?'menú contratado, sin fichas':'sin menú'}</span>${e.carta?`<br><span class="sm">${esc(e.carta)}</span>`:''}${e.alergias?`<br><span class="sm bad">${esc(e.alergias)}</span>`:''}</button></li>`}).join('')||'<li class="mut">Sin eventos próximos.</li>'}</ul></section>`},
@@ -203,6 +225,8 @@ const X={ir,nuevo:i=>form(i),editar:i=>{const [c,id]=i.split('/');form(c,id)},ce
  lin:(i,b)=>b.previousElementSibling.insertAdjacentHTML('beforeend',lin()),aus:(i,b)=>b.previousElementSibling.insertAdjacentHTML('beforeend',lau()),quitar:(i,b)=>b.parentNode.remove(),
  recibir,rutina(){rutina();toast('Rutina creada. Edita lo que no encaje.')},mas(){ui.mas=!ui.mas;render()},
  dia(i){ui.d=+i?add(ui.d,+i):hoy();render()},sem(i){ui.w=+i?add(ui.w,7*i):lunes(hoy());render()},anio(i){ui.y+=+i;render()},
+ eligePdf(){$('#opera').click()},hdia(i){ui.h=+i?add(ui.h,+i):hoy();render()},verDia(i){ui.h=i;render();scrollTo(0,0)},ocultos(){ui.oc=!ui.oc;render()},corrige(){ui.ed=!ui.ed;render()},
+ acto(k){const g=S.ajustes.main||{},v=!LECTOR.deCocina(k,g.actos);save('ajustes','main',{...g,actos:{...g.actos,[k]:v}});toast(`«${k}» ${v?'cuenta':'ya no cuenta'} como evento de cocina, todos los días`,()=>save('ajustes','main',g))},
  posponer(i){const g=S.ajustes.main||{},t=hoy(),p=Object.fromEntries(Object.entries(g.pospuestas||{}).filter(x=>x[1]>t));p[i]=add(t,1);save('ajustes','main',{...g,pospuestas:p})},
  confirmar:i=>save('eventos',i,{...S.eventos[i],estado:'confirmado'}),
  proponer(w){const a=S.turnos[w];save('turnos',w,{s:proponer(w)});ui.w=w;ir('horarios');toast('Horario propuesto. Revísalo antes de publicarlo.',()=>a?save('turnos',w,a):del('turnos',w))},
@@ -215,7 +239,7 @@ const X={ir,nuevo:i=>form(i),editar:i=>{const [c,id]=i.split('/');form(c,id)},ce
  copTur(){copiar('Semana del '+fd(ui.w)+'\n'+['Nombre',...DS].join('\t')+'\n'+all('equipo').sort(byE).map(e=>[e.nombre,...DS.map((_,i)=>cod(e,add(ui.w,i))||'-')].join('\t')).join('\n'))}};
 Object.assign(X,NU.X);NU.conecta(()=>render(),t=>toast(t));
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)X[b.dataset.a](b.dataset.i,b)});
-document.addEventListener('change',e=>{const t=e.target,d=t.dataset,v=t.value===''?null:+t.value;
+document.addEventListener('change',e=>{const t=e.target;if(t.id=='opera'){const L=[...t.files];t.value='';if(L.length)subeOpera(L);return}const d=t.dataset,v=t.value===''?null:+t.value;
  if(d.c){const o={...S[d.c][d.i]};if(d.c=='dias')o.fecha=d.i;o[d.k]=v;if(d.k=='rueda')o.ruedaW=lunes(hoy());save(d.c,d.i,o)}
  else if(d.h){const k=d.d||hoy(),o=S.hechas[k]||{ids:{}},x=S.tareas[d.h];save('hechas',k,{fecha:k,ids:{...o.ids,[d.h]:t.checked}});if(x?.frec=='una vez')save('tareas',d.h,{...x,fin:t.checked})}
  else if(d.q){ui.q[d.q]=v;later()}else if(d.r&&v!=null){const o=S.productos[d.r],a=o.recuento;t.value='';save('productos',d.r,{...o,recuento:{q:v,ts:Date.now()}});toast('Recuento guardado: '+o.nombre,()=>save('productos',d.r,{...S.productos[d.r],recuento:a||null}))}
@@ -229,5 +253,5 @@ async function start(){ruta();db=await NU.abre();recupera();
  for(const c of COLS){let q=db.collection(c);if(c=='dias'||c=='hechas')q=q.where('fecha','>=',add(hoy(),-120));
   q.onSnapshot(s=>{viva[c]=s;monta(c);pen.delete(c);if(!pen.size){clearTimeout(to);if(!ready){ready=true;render()}else later()}},()=>{if(!ready){clearTimeout(to);$('#main').innerHTML='<p class="bad">No consigo cargar tus datos. Lo intentaré de nuevo al volver la conexión.</p>'}})}}
 start();
-let ult=hoy();setInterval(()=>{if(hoy()!=ult){ult=hoy();render()}},60000);
+let ult=hoy();setInterval(()=>{if(hoy()!=ult){if(ui.h==ult)ui.h=hoy();ult=hoy();render()}},60000);
 }
