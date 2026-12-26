@@ -3,7 +3,7 @@
 (()=>{
 if(top!==self){document.documentElement.textContent='';throw Error('Pase de cocina no se puede abrir dentro de otra página')}
 const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
-const {url,clave}=window.CONFIG||{},ROL={admin:'Administrador',jefe:'Jefe de cocina',cocina:'Cocina'},CAR={eventos:'Eventos',pedidos:'Pedidos y albaranes',fichas:'Fichas técnicas',horarios:'Horarios',otros:'Otros'};
+const {url,clave}=window.CONFIG||{},ROL={admin:'Administrador',jefe:'Jefe de cocina',cocina:'Cocina'},CAR={eventos:'Eventos',pedidos:'Pedidos y albaranes','pedidos/plantillas':'Plantillas de pedido',fichas:'Fichas técnicas',horarios:'Horarios',otros:'Otros'};
 const VISTAS={cocina:['hoy','produccion','archivos','cuenta']},MIN=12;
 let sb=null,yo=null,redibuja=()=>{},aviso=()=>{};
 const N=window.NUBE={get rol(){return yo?.rol},ve:v=>!!yo&&(v!='usuarios'||yo.rol=='admin')&&(!VISTAS[yo.rol]||VISTAS[yo.rol].includes(v)),conecta(r,t){redibuja=r;aviso=t}};
@@ -56,7 +56,12 @@ const jefe=()=>yo.rol!='cocina',carps=()=>jefe()?Object.keys(CAR):['fichas'];let
 const O='application/vnd.openxmlformats-officedocument.',TIPO={pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',heic:'image/heic',heif:'image/heif',txt:'text/plain',csv:'text/csv',doc:'application/msword',docx:O+'wordprocessingml.document',xls:'application/vnd.ms-excel',xlsx:O+'spreadsheetml.sheet',ppt:'application/vnd.ms-powerpoint',pptx:O+'presentationml.presentation'};
 const cub=()=>sb.storage.from('archivos'),peso=n=>n>1e6?(n/1e6).toFixed(1).replace('.',',')+' MB':Math.ceil(n/1e3)+' kB';
 const limpio=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\w.\- ]+/g,'_').slice(-120);
-async function lee(){const c=car;let L=[];try{for(let i=0;;i+=100){const d=ok(await cub().list(c,{limit:100,offset:i,sortBy:{column:'created_at',order:'desc'}}));L.push(...d.filter(x=>x.id));if(d.length<100)break}}catch(e){aviso(falla(e))}if(c==car){lista=L;redibuja()}}
+const listar=async(c,column='created_at',order='desc')=>{const L=[];for(let i=0;;i+=100){const d=ok(await cub().list(c,{limit:100,offset:i,sortBy:{column,order}}));L.push(...d.filter(x=>x.id));if(d.length<100)return L}};
+async function lee(){const c=car;let L=[];try{L=await listar(c)}catch(e){aviso(falla(e))}if(c==car){lista=L;redibuja()}}
+/* carpeta de plantillas dentro de Pedidos: son los mismos archivos que en Archivos → Plantillas de pedido */
+const PL='pedidos/plantillas',corto=s=>s.replace(/^\d{13}-/,'');let plan=null,planAb=false,planMal='';
+async function leePlan(){planMal='';try{plan=(await listar(PL,'name','asc')).sort((a,b)=>corto(a.name).localeCompare(corto(b.name),'es'))}catch(e){planMal=falla(e)}redibuja()}
+N.plantillas=()=>`<section class="box"><h2><button class="t" style="font:inherit" id="carpPlan" data-a="verPlan" aria-expanded="${planAb}">📁 Plantillas de pedido${plan?` (${plan.length})`:''}</button></h2>${!planAb?'':planMal?`<p class="bad">${esc(planMal)}</p>`:!plan?'<p class="mut">Cargando…</p>':`${plan.length?`<ul class="l">${plan.map(x=>`<li><span style="flex:1;overflow-wrap:anywhere">${esc(corto(x.name).replace(/\.xlsx?$/i,''))}</span><span class="sm mut">${peso(x.metadata?.size||0)}</span><button data-a="bajaPlan" data-i="${esc(x.name)}" aria-label="Descargar ${esc(corto(x.name))}">Descargar</button></li>`).join('')}</ul>`:'<p class="mut">No hay plantillas todavía.</p>'}<p class="sm mut">Para añadir o borrar plantillas: Archivos → Plantillas de pedido.</p>`}</section>`;
 let dos=null;const NOM={dias:'Previsión del día',turnos:'Horario de la semana',ajustes:'Ajustes',comedor:'Comedor de personal'};let hist=null;
 N.F={cuenta(){if(dos===null){dos=[];factores().then(f=>{dos=f.filter(x=>x.status=='verified');dos.ok=1;redibuja()},e=>aviso(falla(e)))}
  return `<section><h1>Cuenta</h1><p>${esc(yo.nombre)} · ${esc(yo.correo)} · ${ROL[yo.rol]}</p><div class="row"><button data-a="miClave">Cambiar contraseña</button><button data-a="salirTodo">Cerrar sesión en todos los dispositivos</button></div></section><section><h2>Verificación en dos pasos</h2><p>Además de la contraseña, la app pide un código que genera tu móvil. Así, aunque alguien consiga tu contraseña, no puede entrar.</p>${!dos.ok?'<p class="mut">Comprobando…</p>':dos.length?'<p><b>Activada.</b></p><div><button data-a="quitaDos">Desactivar</button></div>':'<p class="bad">Desactivada.</p><div><button class="p" data-a="ponDos">Activar</button></div>'}</section>`},
@@ -81,6 +86,8 @@ N.X={salir,async salirTodo(){if(!confirm('¿Cerrar la sesión en todos tus dispo
  verClave(i,b){const e=$('#'+i),v=e.type=='password';e.type=v?'text':'password';b.textContent=v?'Ocultar':'Mostrar';b.setAttribute('aria-pressed',v)},
  async copiaClave(i){const e=$('#'+i);if(!e.value)return aviso('El campo está vacío.');try{await navigator.clipboard.writeText(e.value);aviso('Copiado')}catch{e.type='text';e.select();aviso('Seleccionada. Mantén pulsado y elige Copiar.')}},
  async miClave(){if(N.fuera)return;N.fuera=true;const si=await nueva(true);N.fuera=false;$('#nav').hidden=false;redibuja();if(si){await sb.auth.signOut({scope:'others'});aviso('Contraseña cambiada. He cerrado la sesión en tus otros dispositivos.')}},carpeta(i){car=i;lista=null;redibuja()},
+ verPlan(){planAb=!planAb;redibuja();if(planAb)leePlan()},
+ bajaPlan(i){prueba(async()=>{const a=document.createElement('a');a.href=ok(await cub().createSignedUrl(PL+'/'+i,300,{download:corto(i)})).signedUrl;a.click()})},
  abrirArch(i){const w=open('','_blank');if(w)w.opener=null;prueba(async()=>{try{const u=ok(await cub().createSignedUrl(car+'/'+i,300)).signedUrl;w?w.location=u:location=u}catch(e){w?.close();throw e}})},
  borrarArch(i){if(confirm('¿Borrar '+i.replace(/^\d{13}-/,'')+'? No se puede recuperar.'))prueba(async()=>{ok(await cub().remove([car+'/'+i]));lee();aviso('Archivo borrado')})},
  creaU(){prueba(async()=>{const n=$('#u-n').value.trim(),correo=$('#u-c').value.trim(),c=genera();if(!n||!correo)throw Error('Escribe el nombre y el correo.');await funcion({accion:'crear',nombre:n,correo,rol:$('#u-r').value,clave:c});gente=null;$('#u-n').value=$('#u-c').value='';redibuja();muestra(n,c)})},
